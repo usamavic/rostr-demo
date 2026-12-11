@@ -1,0 +1,56 @@
+{
+  "_note": "All numbers and settings from RULES.md. Never hardcode them in code. Sources are still TODO-ASK (not guessed).",
+  "lastUpdated": "2026-12-11",
+  "shifts": {
+    "M": { "name": "Morning", "start": "06:00", "end": "14:00" },
+    "E": { "name": "Evening", "start": "14:00", "end": "22:00" },
+    "N": { "name": "Night", "start": "22:00", "end": "06:00" }
+  },
+  "positions": [
+    "Check-in Counter",
+    "Check-out",
+    "Check Visa",
+    "Baggage Services",
+    "Gate Control",
+    "Flight Control",
+    "Load Control",
+    "Transfer Desk"
+  ],
+  "rules": {
+    "R01": {
+      "title": "Minimum Rest Between Shifts",
+      "settings": { "MIN_REST_HOURS": 12 },
+      "source": "TODO-ASK"
+    },
+    "R02": {
+      "title": "Maximum Duty Per Shift",
+      "settings": { "MAX_DUTY_HOURS": 12 },
+      "source": "TODO-ASK"
+    },
+    "R03": {
+      "title": "Qualified for the Position",
+      "settings": { "RESTRICTED_POSITIONS": ["Load Control"] },
+      "source": "TODO-ASK"
+    },
+    "R04": {
+      "title": "No Double Booking",
+      "settings": { "ALLOW_DOUBLE_BOOKING": false },
+      "source": "TODO-ASK"
+    },
+    "R05": {
+      "title": "Every Position Covered",
+      "settings": { "MIN_STAFF_PER_POSITION_PER_SHIFT": 1 },
+      "source": "TODO-ASK"
+    },
+    "R06": {
+      "title": "Maximum Weekly Working Hours",
+      "settings": { "MAX_WEEKLY_HOURS": 40 },
+      "source": "TODO-ASK"
+    },
+    "R07": {
+      "title": "Maximum Consecutive Night Shifts",
+      "settings": { "MAX_CONSECUTIVE_NIGHTS": 2 },
+      "source": "TODO-ASK"
+    }
+  }
+}
