@@ -1,5 +1,5 @@
-﻿import ImportScreen from "./ImportScreen";
+﻿import RostrApp from "./RostrApp";
 
 export default function Home() {
-  return <ImportScreen />;
+  return <RostrApp />;
 }

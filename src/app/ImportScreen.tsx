@@ -2,7 +2,6 @@
 
 import { useCallback, useRef, useState } from "react";
 import { DEMO_CSV } from "../demo/demoRoster";
-import ConflictBoard from "./ConflictBoard";
 import {
   EXPECTED_COLUMNS,
   autoMap,
@@ -14,200 +13,257 @@ import {
   type RawTable,
   type RosterRow,
 } from "../import/parse";
+import { STRINGS, type Lang } from "./i18n";
 
-const C = {
-  bg: "#0f1115",
-  panel: "#171a21",
-  border: "#2a2f3a",
-  text: "#e6e6e6",
-  muted: "#8b93a3",
-  accent: "#3b82f6",
-  ok: "#22c55e",
-  bad: "#ef4444",
-};
+interface ImportScreenProps {
+  lang: Lang;
+  currentSourceName: string;
+  onRosterReady: (rows: RosterRow[], sourceName: string) => void;
+  onContinueExisting?: () => void;
+}
 
-export default function ImportScreen() {
+export default function ImportScreen({
+  lang,
+  currentSourceName,
+  onRosterReady,
+  onContinueExisting,
+}: ImportScreenProps) {
   const [fileName, setFileName] = useState("");
   const [table, setTable] = useState<RawTable | null>(null);
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const [fileError, setFileError] = useState("");
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const [demoRows, setDemoRows] = useState<RosterRow[] | null>(null);
+
+  const t = STRINGS[lang].import;
 
   const loadDemo = () => {
     setFileError("");
     setTable(null);
     setMapping(null);
-    setFileName("Demo Handling (demo data)");
-    setDemoRows(parseCsvText(DEMO_CSV).rows);
+    const parsed = parseCsvText(DEMO_CSV);
+    onRosterReady(parsed.rows, "Demo Handling");
   };
 
-  const load = useCallback(async (file: File) => {
-    setFileError("");
-    setDemoRows(null);
-    setTable(null);
-    setMapping(null);
-    setFileName(file.name);
-    if (!/\.(xlsx|csv)$/i.test(file.name)) {
-      setFileError("Unsupported file type. Please use .xlsx or .csv.");
-      return;
-    }
-    try {
-      const t = await readTable(file);
-      setTable(t);
-      setMapping(autoMap(t.headers));
-    } catch (e) {
-      setFileError(`Could not read the file: ${e instanceof Error ? e.message : "unknown error"}`);
-    }
-  }, []);
+  const load = useCallback(
+    async (file: File) => {
+      setFileError("");
+      setTable(null);
+      setMapping(null);
+      setFileName(file.name);
+      if (!/\.(xlsx|csv)$/i.test(file.name)) {
+        setFileError(t.unsupportedType);
+        return;
+      }
+      try {
+        const raw = await readTable(file);
+        setTable(raw);
+        setMapping(autoMap(raw.headers));
+      } catch (e) {
+        setFileError(`${t.readError}: ${e instanceof Error ? e.message : "unknown error"}`);
+      }
+    },
+    [t.readError, t.unsupportedType],
+  );
 
   const missing = mapping ? missingColumns(mapping) : [];
   const result = table && mapping && missing.length === 0 ? parseRows(table, mapping) : null;
   const needsMapping = !!mapping && missing.length > 0;
 
-  const th: React.CSSProperties = { textAlign: "left", padding: "6px 10px", color: C.muted, fontWeight: 600, borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" };
-  const td: React.CSSProperties = { padding: "6px 10px", borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" };
-  const card: React.CSSProperties = { background: C.panel, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16, marginTop: 16 };
-
   return (
-    <main style={{ maxWidth: 1500, margin: "0 auto", padding: "16px 12px" }}>
-      <h1 style={{ margin: 0, fontSize: "clamp(20px, 5vw, 32px)" }}>Rostr · Import roster</h1>
-      <p style={{ color: C.muted }}>
-        Files are read in your browser. Nothing is uploaded and no data leaves this page.
-      </p>
+    <section aria-label={t.title}>
+      <div className="section-header">
+        <div>
+          <h2 className="section-title">{t.title}</h2>
+          <p className="section-subtitle">{t.subtitle}</p>
+        </div>
 
-      <button
-        onClick={loadDemo}
-        style={{ width: "100%", background: C.accent, color: "#fff", border: 0, borderRadius: 12, padding: "18px 24px", fontSize: 20, fontWeight: 700, cursor: "pointer", marginBottom: 16 }}
-      >
-        Load demo data
-      </button>
-
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => input.current?.click()}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
-        onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDrag(false);
-          const f = e.dataTransfer.files[0];
-          if (f) load(f);
-        }}
-        style={{
-          border: `2px dashed ${drag ? C.accent : C.border}`,
-          background: drag ? "#1b2433" : C.panel,
-          borderRadius: 12,
-          padding: 32,
-          textAlign: "center",
-          cursor: "pointer",
-        }}
-      >
-        <div style={{ fontSize: 18 }}>Drop an .xlsx or .csv file here, or click to select</div>
-        {fileName && <div style={{ color: C.muted, marginTop: 8 }}>Selected: {fileName}</div>}
-        <input
-          ref={input}
-          type="file"
-          accept=".xlsx,.csv"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) load(f);
-            e.target.value = "";
-          }}
-        />
+        {onContinueExisting && !table && (
+          <button type="button" className="btn btn-primary" onClick={onContinueExisting}>
+            {t.continueToCheck} {lang === "ar" ? "←" : "→"}
+          </button>
+        )}
       </div>
 
-      {fileError && <div style={{ ...card, borderColor: C.bad, color: C.bad }}>{fileError}</div>}
+      {currentSourceName && !table && (
+        <div className="action-bar" style={{ marginBottom: 18 }}>
+          <span className="status-pill clear">
+            <span>✓</span>
+            <span>
+              {t.loadedReady} (<span className="ltr-code">{currentSourceName}</span>)
+            </span>
+          </span>
+        </div>
+      )}
 
-      {table && mapping && (
-        <section style={card}>
-          <h2 style={{ marginTop: 0, fontSize: 18 }}>Column mapping</h2>
-          {needsMapping ? (
-            <p style={{ color: C.bad }}>
-              Missing required column{missing.length > 1 ? "s" : ""}: {missing.join(", ")}. Choose the matching column from your file below.
-            </p>
-          ) : (
-            <p style={{ color: C.ok }}>All 8 columns found. You can still change the mapping.</p>
+      <div style={{ display: "grid", gap: 16 }}>
+        <button type="button" className="btn btn-primary btn-hero" onClick={loadDemo}>
+          <span>{t.loadDemo}</span>
+          <span className="btn-hero-sub">{t.loadDemoHint}</span>
+        </button>
+
+        <div
+          role="button"
+          tabIndex={0}
+          className={`dropzone ${drag ? "drag" : ""}`}
+          onClick={() => input.current?.click()}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            const f = e.dataTransfer.files[0];
+            if (f) load(f);
+          }}
+        >
+          <div className="dropzone-title">{t.dropTitle}</div>
+          <div className="dropzone-sub">{t.dropSub}</div>
+          {fileName && (
+            <div style={{ color: "var(--accent)", marginTop: 10, fontWeight: 600 }}>
+              {t.selectedFile}: <span className="ltr-code">{fileName}</span>
+            </div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
-            {EXPECTED_COLUMNS.map((key) => (
-              <label key={key} style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 14 }}>
-                <span style={{ color: mapping[key] < 0 ? C.bad : C.muted }}>{key}</span>
-                <select
-                  value={mapping[key]}
-                  onChange={(e) => setMapping({ ...mapping, [key]: Number(e.target.value) })}
-                  style={{ background: C.bg, color: C.text, border: `1px solid ${mapping[key] < 0 ? C.bad : C.border}`, borderRadius: 6, padding: 8 }}
+          <input
+            ref={input}
+            type="file"
+            accept=".xlsx,.csv"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) load(f);
+              e.target.value = "";
+            }}
+          />
+        </div>
+
+        {fileError && (
+          <div className="panel" style={{ borderColor: "var(--bad-border)", color: "var(--bad-text)" }}>
+            {fileError}
+          </div>
+        )}
+
+        {table && mapping && (
+          <section className="panel">
+            <h3 style={{ marginTop: 0, marginBottom: 8, fontSize: 18 }}>{t.columnMapping}</h3>
+            {needsMapping ? (
+              <p style={{ color: "var(--bad-text)", marginTop: 0 }}>
+                {t.missingCols}: <span className="ltr-code">{missing.join(", ")}</span>. {t.missingColsHint}
+              </p>
+            ) : (
+              <p style={{ color: "var(--ok-text)", marginTop: 0 }}>{t.allColsFound}</p>
+            )}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+              {EXPECTED_COLUMNS.map((key) => (
+                <label key={key} style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 14 }}>
+                  <span className="ltr-code" style={{ color: mapping[key] < 0 ? "var(--bad-text)" : "var(--muted)", fontWeight: 600 }}>
+                    {key}
+                  </span>
+                  <select
+                    value={mapping[key]}
+                    onChange={(e) => setMapping({ ...mapping, [key]: Number(e.target.value) })}
+                    className={`select-input ${mapping[key] < 0 ? "error" : ""}`}
+                  >
+                    <option value={-1}>{t.notMapped}</option>
+                    {table.headers.map((h, i) => (
+                      <option key={i} value={i}>
+                        {h || `(${t.columnFallback} ${i + 1}, ${t.noHeader})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {result && (
+          <section className="panel">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18 }}>{t.resultTitle}</h3>
+                <p style={{ margin: "6px 0 0", fontSize: 15 }}>
+                  <span style={{ color: "var(--ok-text)", fontWeight: 600 }}>{t.rowsRead(result.rows.length)}</span>
+                  {" · "}
+                  <span style={{ color: result.errors.length ? "var(--bad-text)" : "var(--muted)" }}>
+                    {t.rowsFailed(result.errors.length)}
+                  </span>
+                </p>
+              </div>
+
+              {result.rows.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => onRosterReady(result.rows, fileName || "Uploaded roster")}
                 >
-                  <option value={-1}>— not mapped —</option>
-                  {table.headers.map((h, i) => (
-                    <option key={i} value={i}>{h || `(column ${i + 1}, no header)`}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-        </section>
-      )}
+                  {t.continueToCheck} {lang === "ar" ? "←" : "→"}
+                </button>
+              )}
+            </div>
 
-      {table && (
-        <section style={card}>
-          <h2 style={{ marginTop: 0, fontSize: 18 }}>
-            Preview (first {Math.min(20, table.rows.length)} of {table.rows.length} rows)
-          </h2>
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ borderCollapse: "collapse", fontSize: 14, width: "100%" }}>
-              <thead>
-                <tr>
-                  <th style={th}>#</th>
-                  {table.headers.map((h, i) => <th key={i} style={th}>{h || `(column ${i + 1})`}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {table.rows.slice(0, 20).map((r, ri) => (
-                  <tr key={ri}>
-                    <td style={{ ...td, color: C.muted }}>{ri + 2}</td>
-                    {r.map((c, ci) => <td key={ci} style={td}>{c}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+            {result.errors.length > 0 && (
+              <div style={{ overflowX: "auto", marginTop: 14 }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>{t.line}</th>
+                      <th>{t.reason}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.errors.map((e) => (
+                      <tr key={e.line}>
+                        <td className="ltr-code" style={{ color: "var(--bad-text)", fontWeight: 700 }}>
+                          {e.line}
+                        </td>
+                        <td style={{ whiteSpace: "normal" }}>{e.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
 
-      {result && (
-        <section style={card}>
-          <h2 style={{ marginTop: 0, fontSize: 18 }}>Result</h2>
-          <p style={{ margin: 0 }}>
-            <span style={{ color: C.ok }}>{result.rows.length} rows read</span>
-            {" · "}
-            <span style={{ color: result.errors.length ? C.bad : C.muted }}>{result.errors.length} rows could not be read</span>
-          </p>
-          {result.errors.length > 0 && (
-            <div style={{ overflowX: "auto", marginTop: 12 }}>
-              <table style={{ borderCollapse: "collapse", fontSize: 14, width: "100%" }}>
+        {table && (
+          <section className="panel">
+            <h3 style={{ marginTop: 0, marginBottom: 12, fontSize: 18 }}>
+              {t.previewTitle} ({t.previewCount(Math.min(20, table.rows.length), table.rows.length)})
+            </h3>
+            <div style={{ overflowX: "auto" }}>
+              <table className="data-table">
                 <thead>
-                  <tr><th style={th}>Line</th><th style={th}>Reason</th></tr>
+                  <tr>
+                    <th>#</th>
+                    {table.headers.map((h, i) => (
+                      <th key={i}>{h || `(${t.columnFallback} ${i + 1})`}</th>
+                    ))}
+                  </tr>
                 </thead>
                 <tbody>
-                  {result.errors.map((e) => (
-                    <tr key={e.line}>
-                      <td style={{ ...td, color: C.bad }}>{e.line}</td>
-                      <td style={{ ...td, whiteSpace: "normal" }}>{e.reason}</td>
+                  {table.rows.slice(0, 20).map((r, ri) => (
+                    <tr key={ri}>
+                      <td className="ltr-code" style={{ color: "var(--muted)" }}>
+                        {ri + 2}
+                      </td>
+                      {r.map((c, ci) => (
+                        <td key={ci} className="ltr-code">
+                          {c}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          )}
-        </section>
-      )}
-      {demoRows && <ConflictBoard key="demo" rows={demoRows} />}
-      {!demoRows && result && result.rows.length > 0 && <ConflictBoard key={`${fileName}-${result.rows.length}`} rows={result.rows} />}
-    </main>
+          </section>
+        )}
+      </div>
+    </section>
   );
 }
