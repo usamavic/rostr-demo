@@ -82,9 +82,19 @@ export default function RostrApp() {
         <div className="app-header-inner">
           <div className="header-top-row">
             <div className="brand-block">
-              <h1 className="brand-name">
-                Rostr<span className="brand-dot">.</span>
-              </h1>
+              <div className="brand-mark">
+                <img
+                  src="/logo.png"
+                  alt=""
+                  width={28}
+                  height={28}
+                  className="brand-logo"
+                  aria-hidden="true"
+                />
+                <h1 className="brand-name">
+                  Rostr<span className="brand-dot">.</span>
+                </h1>
+              </div>
               <span className="brand-tagline">{t.brandTagline}</span>
             </div>
 

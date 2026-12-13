@@ -1,10 +1,6 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
-
-const hasOgImage = existsSync(join(process.cwd(), "public", "og-image.jpg"));
 
 const TITLE = "Rostr — Airport Station & Ground Ops Roster Checker";
 const DESCRIPTION =
@@ -13,19 +9,24 @@ const DESCRIPTION =
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://rostr-demo.vercel.app"),
   title: TITLE,
   description: DESCRIPTION,
+  icons: {
+    icon: "/logo.png",
+    apple: "/logo.png",
+  },
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,
     type: "website",
-    ...(hasOgImage ? { images: ["/og-image.jpg"] } : {}),
+    images: ["/og-image.jpg"],
   },
   twitter: {
-    card: hasOgImage ? "summary_large_image" : "summary",
+    card: "summary_large_image",
     title: TITLE,
     description: DESCRIPTION,
-    ...(hasOgImage ? { images: ["/og-image.jpg"] } : {}),
+    images: ["/og-image.jpg"],
   },
 };
 

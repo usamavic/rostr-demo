@@ -103,9 +103,24 @@ input {
 
 .brand-block {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
 }
 
 .brand-name {
@@ -113,6 +128,7 @@ input {
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.02em;
+  line-height: 1.1;
   color: var(--text);
 }
 
