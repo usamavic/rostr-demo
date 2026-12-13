@@ -1,3 +1,5 @@
+import type { Flag, RulesConfig, SwapBlockingReason } from "../rules";
+
 export type Lang = "en" | "ar";
 
 export const POSITION_LABELS: Record<Lang, Record<string, string>> = {
@@ -141,7 +143,25 @@ export const STRINGS = {
       allClearBanner: "All clear — 0 conflicts and 0 uncovered shifts. Ready to export.",
       undo: "Undo",
       exportXlsx: "Export to Excel (.xlsx)",
-      noSafeSwap: "No safe swap exists for this shift. Every other person would break at least one rule. The final call is yours.",
+      noSafeSwap: "No safe swap available. Every qualified staff member would break at least one rule. The final call is yours.",
+      noSafeSwapTitle: "No safe swap available",
+      noSafeSwapSub: "No qualified staff member can take this shift without triggering a new rule break. The final call is yours.",
+      blockingReasonsTitle: "Top blocking reasons:",
+      safeSwapsHeading: (n: number) => `Safe swap suggestions (${n})`,
+      zeroNewProblems: "0 new problems",
+      samePositionFit: "Same position",
+      crossTrainedFit: (pos: string) => `Cross-trained · usually ${pos}`,
+      qualifiedFit: "Qualified",
+      restAvailable: (hours: number, cap: number) => `${hours >= cap ? `${cap}h+` : `${hours}h`} rest available`,
+      affectedPersonLabel: "Affected person",
+      positionLabel: "Position",
+      dateShiftLabel: "Date & shift",
+      ruleMathLabel: "Rule check",
+      swapLogTitle: (n: number) => `Applied swaps (${n})`,
+      swapLogReplaced: (replacement: string, replaced: string | null) =>
+        replaced ? `${replacement} replaced ${replaced}` : `${replacement} covered open shift`,
+      swapLogResolved: (ruleId: string) => `Resolved ${ruleId}`,
+      undoLastSwap: "Undo last swap",
       apply: "Apply",
       whatIfNote: "What-if only. Nothing is published. You can undo after applying.",
       clickCellHint: "Tap or click any red or dark red cell to inspect or find a safe swap.",
@@ -231,7 +251,25 @@ export const STRINGS = {
       allClearBanner: "الجدول سليم بالكامل — 0 مخالفات و 0 ورديات غير مغطاة. جاهز للتصدير.",
       undo: "تراجع",
       exportXlsx: "تصدير إلى Excel (.xlsx)",
-      noSafeSwap: "لا يوجد بديل آمن لهذه الوردية. أي موظف آخر سيكسر قاعدة واحدة على الأقل. القرار النهائي لك.",
+      noSafeSwap: "لا يوجد بديل آمن متاح لهذه الوردية. كل موظف مؤهل سيكسر قاعدة واحدة على الأقل. القرار النهائي لك.",
+      noSafeSwapTitle: "لا يوجد بديل آمن متاح",
+      noSafeSwapSub: "لا يوجد موظف مؤهل يمكنه استلام هذه الوردية دون التسبب في مخالفة جديدة. القرار التشغيلي النهائي لك.",
+      blockingReasonsTitle: "أهم الأسباب المانعة:",
+      safeSwapsHeading: (n: number) => `اقتراحات التبديل الآمن (${n})`,
+      zeroNewProblems: "0 مشاكل جديدة",
+      samePositionFit: "نفس الموقع",
+      crossTrainedFit: (pos: string) => `مؤهل من موقع آخر · غالباً ${pos}`,
+      qualifiedFit: "مؤهل للموقع",
+      restAvailable: (hours: number, cap: number) => `متاح ${hours >= cap ? `${cap}+` : hours} ساعة راحة`,
+      affectedPersonLabel: "الموظف المتأثر",
+      positionLabel: "الموقع",
+      dateShiftLabel: "التاريخ والوردية",
+      ruleMathLabel: "تفاصيل الفحص",
+      swapLogTitle: (n: number) => `سجل التبديلات المطبقة (${n})`,
+      swapLogReplaced: (replacement: string, replaced: string | null) =>
+        replaced ? `${replacement} حلّ محل ${replaced}` : `${replacement} غطّى الوردية غير المغطاة`,
+      swapLogResolved: (ruleId: string) => `عالج ${ruleId}`,
+      undoLastSwap: "تراجع عن آخر تبديل",
       apply: "تطبيق",
       whatIfNote: "وضع تجربة فقط. لا يتم نشر أي شيء ويمكنك التراجع بعد التطبيق.",
       clickCellHint: "اضغط على أي خلية حمراء أو داكنة لعرض التفاصيل أو إيجاد بديل آمن.",
@@ -250,4 +288,101 @@ export function shiftLabel(lang: Lang, shift: string): string {
 
 export function ruleTitle(lang: Lang, ruleId: string): string {
   return RULE_TITLES[lang][ruleId] ?? ruleId;
+}
+
+export function formatFlagMath(lang: Lang, flag: Flag): string {
+  const m = flag.math;
+  if (!m) return flag.reason;
+
+  if (lang === "en") {
+    switch (m.kind) {
+      case "R01":
+        return `Previous shift ends ${m.prevEnd}, next shift starts ${m.nextStart}. Rest = ${m.restHours}h (${m.restHours}h < ${m.minRestHours}h minimum).`;
+      case "R02":
+        return `Shift ${m.start}–${m.end} = ${m.dutyHours}h duty (${m.dutyHours}h > ${m.maxDutyHours}h maximum).`;
+      case "R03":
+        return `Assigned to restricted position "${posLabel("en", m.position)}". Holds: ${
+          m.qualifications.length ? m.qualifications.map((q) => posLabel("en", q)).join(", ") : "none"
+        } (missing "${posLabel("en", m.position)}").`;
+      case "R04":
+        return `Shift ${flag.date} ${flag.shift} (${m.start}–${m.end}) at ${posLabel("en", flag.position)} overlaps ${m.otherDate} ${m.otherShift} (${m.otherStart}–${m.otherEnd}) at ${posLabel("en", m.otherPosition)}.`;
+      case "R05":
+        return `Assigned staff = ${m.assignedCount} (${m.assignedCount} < ${m.minRequired} minimum required).`;
+      case "R06":
+        return `Week of ${m.week}: ${m.shiftCount} shifts (${m.shiftHours.join(" + ")}h) = ${m.totalHours}h (${m.totalHours}h > ${m.maxWeeklyHours}h maximum).`;
+      case "R07":
+        return `${m.consecutiveNights} consecutive night shifts (${m.dates.join(", ")}) (${m.consecutiveNights} > ${m.maxConsecutiveNights} maximum).`;
+    }
+  }
+
+  switch (m.kind) {
+    case "R01":
+      return `انتهت الوردية السابقة في ${m.prevEnd} وتبدأ التالية في ${m.nextStart}. الراحة = ${m.restHours} ساعة (أقل من الحد الأدنى ${m.minRestHours} ساعة).`;
+    case "R02":
+      return `الوردية ${m.start}–${m.end} = ${m.dutyHours} ساعة عمل (أكثر من الحد الأقصى ${m.maxDutyHours} ساعة).`;
+    case "R03":
+      return `مسند للموقع المقيد «${posLabel("ar", m.position)}». المؤهلات الحالية: ${
+        m.qualifications.length ? m.qualifications.map((q) => posLabel("ar", q)).join("، ") : "لا يوجد"
+      } (ينقصه تأهيل «${posLabel("ar", m.position)}»).`;
+    case "R04":
+      return `تتداخل الوردية ${flag.date} ${flag.shift} (${m.start}–${m.end}) في ${posLabel("ar", flag.position)} مع ${m.otherDate} ${m.otherShift} (${m.otherStart}–${m.otherEnd}) في ${posLabel("ar", m.otherPosition)}.`;
+    case "R05":
+      return `عدد الموظفين المسندين = ${m.assignedCount} (أقل من الحد الأدنى المطلوب: ${m.minRequired}).`;
+    case "R06":
+      return `أسبوع ${m.week}: ${m.shiftCount} ورديات (${m.shiftHours.join(" + ")} ساعة) = ${m.totalHours} ساعة إجمالاً (أكثر من الحد الأقصى ${m.maxWeeklyHours} ساعة).`;
+    case "R07":
+      return `${m.consecutiveNights} ورديات ليلية متتالية (${m.dates.join("، ")}) — أكثر من الحد الأقصى المسموح (${m.maxConsecutiveNights}).`;
+  }
+}
+
+export function formatBlockingReason(
+  lang: Lang,
+  reason: SwapBlockingReason,
+  targetPosition: string,
+  config: RulesConfig,
+): string {
+  const pos = posLabel(lang, targetPosition);
+  if (lang === "en") {
+    switch (reason.code) {
+      case "QUALIFICATION":
+        return `${reason.count} staff do not hold the "${pos}" qualification.`;
+      case "R01":
+        return `${reason.qualifiedAffected} qualified staff would have under ${config.rules.R01.settings.MIN_REST_HOURS}h minimum rest (R01).`;
+      case "R02":
+        return `${reason.qualifiedAffected} qualified staff would exceed ${config.rules.R02.settings.MAX_DUTY_HOURS}h max shift duty (R02).`;
+      case "R03":
+        return `${reason.qualifiedAffected} staff are not qualified for restricted position "${pos}" (R03).`;
+      case "R04":
+        return `${reason.qualifiedAffected} qualified staff are already working an overlapping shift (R04).`;
+      case "R05":
+        return `${reason.qualifiedAffected} qualified staff would leave another position uncovered (R05).`;
+      case "R06":
+        return `${reason.qualifiedAffected} qualified staff are at or over the ${config.rules.R06.settings.MAX_WEEKLY_HOURS}h weekly limit (R06).`;
+      case "R07":
+        return `${reason.qualifiedAffected} qualified staff would exceed ${config.rules.R07.settings.MAX_CONSECUTIVE_NIGHTS} consecutive night shifts (R07).`;
+      case "UNRESOLVED":
+        return `${reason.qualifiedAffected} qualified staff would not resolve the current rule break.`;
+    }
+  }
+
+  switch (reason.code) {
+    case "QUALIFICATION":
+      return `${reason.count} موظف لا يحملون تأهيل «${pos}».`;
+    case "R01":
+      return `${reason.qualifiedAffected} موظفين مؤهلين ستقل راحتهم عن الحد الأدنى ${config.rules.R01.settings.MIN_REST_HOURS} ساعة (R01).`;
+    case "R02":
+      return `${reason.qualifiedAffected} موظفين مؤهلين سيتجاوزون الحد الأقصى ${config.rules.R02.settings.MAX_DUTY_HOURS} ساعة للوردية (R02).`;
+    case "R03":
+      return `${reason.qualifiedAffected} موظفين غير مؤهلين للموقع المقيد «${pos}» (R03).`;
+    case "R04":
+      return `${reason.qualifiedAffected} موظفين مؤهلين مسندون بالفعل لوردية متداخلة (R04).`;
+    case "R05":
+      return `${reason.qualifiedAffected} موظفين مؤهلين سيتركون موقعاً آخر بدون تغطية (R05).`;
+    case "R06":
+      return `${reason.qualifiedAffected} موظفين مؤهلين عند أو فوق الحد الأقصى الأسبوعي ${config.rules.R06.settings.MAX_WEEKLY_HOURS} ساعة (R06).`;
+    case "R07":
+      return `${reason.qualifiedAffected} موظفين مؤهلين سيتجاوزون ${config.rules.R07.settings.MAX_CONSECUTIVE_NIGHTS} ورديات ليلية متتالية (R07).`;
+    case "UNRESOLVED":
+      return `${reason.qualifiedAffected} موظفين مؤهلين لن يعالجوا المخالفة الحالية.`;
+  }
 }

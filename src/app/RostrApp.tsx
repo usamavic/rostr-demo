@@ -2,7 +2,14 @@
 
 import { useEffect, useState } from "react";
 import type { RosterRow } from "../import/parse";
-import type { Flag } from "../rules";
+import {
+  applySwapToSession,
+  createSwapSession,
+  undoLastSwap,
+  type Flag,
+  type SwapSessionState,
+} from "../rules";
+import config from "../../rules.config.json";
 import ConflictBoard from "./ConflictBoard";
 import ImportScreen from "./ImportScreen";
 import { STRINGS, type Lang } from "./i18n";
@@ -14,13 +21,14 @@ export default function RostrApp() {
   const [step, setStep] = useState<Step>(1);
   const [visitedStep3, setVisitedStep3] = useState(false);
 
-  // history[0] = imported roster, history[last] = current what-if roster
-  const [history, setHistory] = useState<RosterRow[][]>([]);
+  // session.history[0] = imported roster, session.history[last] = current what-if roster
+  const [session, setSession] = useState<SwapSessionState>({ history: [], swapLog: [] });
   const [sourceName, setSourceName] = useState("");
   const [selectedFlag, setSelectedFlag] = useState<Flag | null>(null);
 
   const t = STRINGS[lang];
-  const hasRoster = history.length > 0 && history[0].length > 0;
+  const hasRoster = session.history.length > 0 && session.history[0].length > 0;
+  const currentRows = session.history[session.history.length - 1] ?? [];
 
   useEffect(() => {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
@@ -28,7 +36,7 @@ export default function RostrApp() {
   }, [lang]);
 
   function handleRosterReady(rows: RosterRow[], name: string) {
-    setHistory([rows]);
+    setSession(createSwapSession(rows));
     setSourceName(name);
     setSelectedFlag(null);
     setVisitedStep3(false);
@@ -41,12 +49,15 @@ export default function RostrApp() {
     setStep(next);
   }
 
-  function handlePushRoster(nextRows: RosterRow[]) {
-    setHistory((h) => [...h, nextRows]);
+  function handleApplySwap(
+    target: Flag,
+    staff: { staff_id: string; name: string; qualifications: string[] },
+  ) {
+    setSession((prev) => applySwapToSession(prev, target, staff, config));
   }
 
   function handleUndo() {
-    setHistory((h) => (h.length > 1 ? h.slice(0, -1) : h));
+    setSession((prev) => undoLastSwap(prev));
   }
 
   function handleFixFlag(flag: Flag) {
@@ -134,12 +145,12 @@ export default function RostrApp() {
           <ConflictBoard
             lang={lang}
             mode={step === 2 ? "check" : "fix"}
-            rows={history[history.length - 1]}
-            swapsApplied={history.length - 1}
+            rows={currentRows}
+            swapLog={session.swapLog}
             sourceName={sourceName}
             selectedFlag={selectedFlag}
             onSelectFlag={setSelectedFlag}
-            onApplyNextRows={handlePushRoster}
+            onApplySwap={handleApplySwap}
             onUndo={handleUndo}
             onFixFlag={handleFixFlag}
             onGoToStep={goToStep}

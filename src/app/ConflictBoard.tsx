@@ -4,8 +4,24 @@ import { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import config from "../../rules.config.json";
 import { buildWorkbook, type RosterRow } from "../import/parse";
-import { applySwap, runRules, suggestSwaps, type Flag, type SwapCandidate } from "../rules";
-import { posLabel, ruleTitle, shiftLabel, STRINGS, type Lang } from "./i18n";
+import {
+  analyzeSwaps,
+  REST_LOOKUP_HOURS,
+  runRules,
+  type Flag,
+  type SwapAnalysis,
+  type SwapCandidate,
+  type SwapLogEntry,
+} from "../rules";
+import {
+  formatBlockingReason,
+  formatFlagMath,
+  posLabel,
+  ruleTitle,
+  shiftLabel,
+  STRINGS,
+  type Lang,
+} from "./i18n";
 import type { Step } from "./RostrApp";
 
 const SHIFT_ORDER = Object.keys(config.shifts) as Array<keyof typeof config.shifts>;
@@ -35,11 +51,14 @@ interface ConflictBoardProps {
   lang: Lang;
   mode: "check" | "fix";
   rows: RosterRow[];
-  swapsApplied: number;
+  swapLog: SwapLogEntry[];
   sourceName: string;
   selectedFlag: Flag | null;
   onSelectFlag: (flag: Flag | null) => void;
-  onApplyNextRows: (rows: RosterRow[]) => void;
+  onApplySwap: (
+    target: Flag,
+    staff: { staff_id: string; name: string; qualifications: string[] },
+  ) => void;
   onUndo: () => void;
   onFixFlag: (flag: Flag) => void;
   onGoToStep: (step: Step) => void;
@@ -49,15 +68,16 @@ export default function ConflictBoard({
   lang,
   mode,
   rows,
-  swapsApplied,
+  swapLog,
   sourceName,
   selectedFlag,
   onSelectFlag,
-  onApplyNextRows,
+  onApplySwap,
   onUndo,
   onFixFlag,
   onGoToStep,
 }: ConflictBoardProps) {
+  const swapsApplied = swapLog.length;
   const [ruleFilter, setRuleFilter] = useState("");
   const [posFilter, setPosFilter] = useState("");
   const [mobileFlagsOpen, setMobileFlagsOpen] = useState(false);
@@ -105,10 +125,12 @@ export default function ConflictBoard({
     return flags.find((f) => sameFlag(f, selectedFlag)) ?? null;
   }, [flags, selectedFlag]);
 
-  const candidates: SwapCandidate[] = useMemo(
-    () => (mode === "fix" && activeFlag ? suggestSwaps(rows, activeFlag, config) : []),
+  const swapAnalysis: SwapAnalysis | null = useMemo(
+    () => (mode === "fix" && activeFlag ? analyzeSwaps(rows, activeFlag, config) : null),
     [mode, rows, activeFlag],
   );
+  const candidates: SwapCandidate[] = swapAnalysis?.candidates ?? [];
+  const blockingReasons = swapAnalysis?.blockingReasons ?? [];
 
   const selectedCellFlags = activeFlag ? (flagsByCell.get(flagCell(activeFlag)) ?? []) : [];
 
@@ -122,8 +144,7 @@ export default function ConflictBoard({
     if (!activeFlag) return;
     const mine = rows.filter((r) => r.staff_id === c.staff_id);
     const qualifications = mine.length ? mine[mine.length - 1].qualifications : [];
-    const next = applySwap(rows, activeFlag, { staff_id: c.staff_id, name: c.name, qualifications }, config);
-    onApplyNextRows(next);
+    onApplySwap(activeFlag, { staff_id: c.staff_id, name: c.name, qualifications });
     onSelectFlag(null);
   }
 
@@ -238,8 +259,8 @@ export default function ConflictBoard({
                 </span>
               </div>
 
-              <div className="flag-card-reason ltr-code" style={{ direction: lang === "ar" ? "ltr" : "ltr" }}>
-                {f.reason}
+              <div className="flag-card-reason">
+                {formatFlagMath(lang, f)}
               </div>
             </div>
           );
@@ -320,31 +341,67 @@ export default function ConflictBoard({
         </div>
       </div>
 
-      {/* Step 3 Action Bar (What-if, Undo, Export) */}
+      {/* Step 3 Action Bar (What-if, Undo, Export) + Applied Swaps Session Log */}
       {mode === "fix" && (
-        <div className="action-bar">
-          <div className="action-bar-group">
-            {flags.length === 0 ? (
-              <span className="status-pill clear">
-                <span>✓</span>
-                <span>{t.allClearBanner}</span>
-              </span>
-            ) : swapsApplied > 0 ? (
-              <span className="status-pill whatif">{t.whatIfMode(swapsApplied)}</span>
-            ) : (
-              <span style={{ color: "var(--muted)", fontSize: 14 }}>{t.clickCellHint}</span>
-            )}
+        <>
+          <div className="action-bar">
+            <div className="action-bar-group">
+              {flags.length === 0 ? (
+                <span className="status-pill clear">
+                  <span>✓</span>
+                  <span>{t.allClearBanner}</span>
+                </span>
+              ) : swapsApplied > 0 ? (
+                <span className="status-pill whatif">{t.whatIfMode(swapsApplied)}</span>
+              ) : (
+                <span style={{ color: "var(--muted)", fontSize: 14 }}>{t.clickCellHint}</span>
+              )}
+            </div>
+
+            <div className="action-bar-group">
+              <button type="button" className="btn" disabled={swapsApplied === 0} onClick={onUndo}>
+                {t.undo}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={exportXlsx}>
+                {t.exportXlsx}
+              </button>
+            </div>
           </div>
 
-          <div className="action-bar-group">
-            <button type="button" className="btn" disabled={swapsApplied === 0} onClick={onUndo}>
-              {t.undo}
-            </button>
-            <button type="button" className="btn btn-primary" onClick={exportXlsx}>
-              {t.exportXlsx}
-            </button>
-          </div>
-        </div>
+          {swapLog.length > 0 && (
+            <div className="swap-log-panel" aria-label={t.swapLogTitle(swapLog.length)}>
+              <div className="swap-log-header">
+                <strong style={{ fontSize: 14 }}>{t.swapLogTitle(swapLog.length)}</strong>
+                <button type="button" className="btn btn-sm" onClick={onUndo}>
+                  {t.undoLastSwap}
+                </button>
+              </div>
+              <ul className="swap-log-list">
+                {swapLog.map((entry, idx) => {
+                  const replacedLabel = entry.replacedStaffName
+                    ? `${entry.replacedStaffName} (${entry.replacedStaffId})`
+                    : null;
+                  const replacementLabel = `${entry.replacementStaffName} (${entry.replacementStaffId})`;
+                  return (
+                    <li key={entry.id} className="swap-log-item">
+                      <span className="swap-log-num ltr-code">{idx + 1}</span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 14 }}>
+                          {t.swapLogReplaced(replacementLabel, replacedLabel)}
+                        </div>
+                        <div style={{ color: "var(--muted)", fontSize: 13 }}>
+                          {posLabel(lang, entry.position)} · <span className="ltr-code">{entry.date}</span> ·{" "}
+                          {t.shiftLabel} <span className="ltr-code">{entry.shift}</span>
+                        </div>
+                      </div>
+                      <span className="fit-pill ok ltr-code">{t.swapLogResolved(entry.ruleResolved)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
       )}
 
       {/* Colour & Icon Legend */}
@@ -530,34 +587,65 @@ export default function ConflictBoard({
             )}
 
             <div
-              style={{
-                margin: "14px 0",
-                padding: 14,
-                borderRadius: 10,
-                background: "var(--bg)",
-                border: `1px solid ${activeFlag.ruleId === "R05" ? "var(--uncov-border)" : "var(--bad-border)"}`,
-              }}
+              className={`flag-detail-header ${activeFlag.ruleId === "R05" ? "uncovered" : "conflict"}`}
+              data-testid="flag-details-header"
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontWeight: 700 }}>
+              <div className="flag-detail-rule-row">
                 <span className={`status-badge ${activeFlag.ruleId === "R05" ? "uncovered" : "conflict"}`}>
                   {activeFlag.ruleId === "R05" ? "✕" : "!"}
                 </span>
-                <span className="ltr-code" style={{ color: "var(--bad-text)" }}>
+                <span
+                  className="ltr-code"
+                  style={{
+                    fontWeight: 800,
+                    color: activeFlag.ruleId === "R05" ? "var(--uncov-text)" : "var(--bad-text)",
+                  }}
+                >
                   {activeFlag.ruleId}
                 </span>
-                <span>{activeFlag.name ?? t.nobodyAssigned}</span>
-                {activeFlag.staff_id && (
-                  <span className="ltr-code" style={{ color: "var(--muted)" }}>
-                    ({activeFlag.staff_id})
-                  </span>
-                )}
+                <span style={{ fontWeight: 700 }}>{ruleTitle(lang, activeFlag.ruleId)}</span>
               </div>
-              <div style={{ color: "var(--muted)", fontSize: 14, marginTop: 6 }}>
-                {posLabel(lang, activeFlag.position)} · <span className="ltr-code">{activeFlag.date}</span> ·{" "}
-                {t.shiftLabel} <span className="ltr-code">{activeFlag.shift}</span>
+
+              <div className="flag-detail-grid">
+                <div>
+                  <div className="flag-detail-label">{t.affectedPersonLabel}</div>
+                  <div className="flag-detail-value">
+                    {activeFlag.name ? (
+                      <>
+                        {activeFlag.name}{" "}
+                        {activeFlag.staff_id && (
+                          <span className="ltr-code" style={{ color: "var(--muted)", fontWeight: 500 }}>
+                            ({activeFlag.staff_id})
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      t.nobodyAssigned
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flag-detail-label">{t.positionLabel}</div>
+                  <div className="flag-detail-value">{posLabel(lang, activeFlag.position)}</div>
+                </div>
+
+                <div>
+                  <div className="flag-detail-label">{t.dateShiftLabel}</div>
+                  <div className="flag-detail-value">
+                    <span className="ltr-code">{activeFlag.date}</span> · {shiftLabel(lang, activeFlag.shift)}{" "}
+                    <span className="ltr-code">
+                      ({activeFlag.shift}{" "}
+                      {config.shifts[activeFlag.shift as keyof typeof config.shifts].start}–
+                      {config.shifts[activeFlag.shift as keyof typeof config.shifts].end})
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div className="ltr-code" style={{ marginTop: 8, fontSize: 14 }}>
-                {activeFlag.reason}
+
+              <div className="flag-detail-math">
+                <div className="flag-detail-label">{t.ruleMathLabel}</div>
+                <div style={{ fontSize: 14, marginTop: 2 }}>{formatFlagMath(lang, activeFlag)}</div>
               </div>
             </div>
 
@@ -570,38 +658,56 @@ export default function ConflictBoard({
             ) : (
               <>
                 {candidates.length === 0 ? (
-                  <div
-                    style={{
-                      border: "1px solid var(--bad-border)",
-                      background: "var(--bad-bg)",
-                      color: "var(--bad-text)",
-                      borderRadius: 10,
-                      padding: 14,
-                      fontSize: 14,
-                    }}
-                  >
-                    {t.noSafeSwap}
+                  <div className="no-safe-swap-box" data-testid="no-safe-swap">
+                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{t.noSafeSwapTitle}</div>
+                    <div style={{ fontSize: 14, opacity: 0.92 }}>{t.noSafeSwapSub}</div>
+                    {blockingReasons.length > 0 && (
+                      <div style={{ marginTop: 12 }}>
+                        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>{t.blockingReasonsTitle}</div>
+                        <ul className="blocking-reasons-list">
+                          {blockingReasons.map((b) => (
+                            <li key={b.code}>
+                              {formatBlockingReason(lang, b, activeFlag.position, config)}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  candidates.map((c, i) => (
-                    <div key={c.staff_id} className="swap-candidate">
-                      <span className="swap-rank ltr-code">{i + 1}</span>
-                      <div style={{ flex: 1, minWidth: 0, fontSize: 14 }}>
-                        <div style={{ fontWeight: 700 }}>
-                          {c.name}{" "}
-                          <span className="ltr-code" style={{ color: "var(--muted)", fontWeight: 500 }}>
-                            ({c.staff_id})
-                          </span>
-                        </div>
-                        <div className="ltr-code" style={{ color: "var(--muted)", fontSize: 13, marginTop: 2 }}>
-                          {c.reason}
-                        </div>
-                      </div>
-                      <button type="button" className="btn btn-primary" onClick={() => apply(c)}>
-                        {t.apply}
-                      </button>
+                  <>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "var(--muted)", marginBottom: 8 }}>
+                      {t.safeSwapsHeading(candidates.length)}
                     </div>
-                  ))
+                    {candidates.map((c, i) => (
+                      <div key={c.staff_id} className="swap-candidate">
+                        <span className="swap-rank ltr-code">{i + 1}</span>
+                        <div style={{ flex: 1, minWidth: 0, fontSize: 14 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span style={{ fontWeight: 700 }}>
+                              {c.name}{" "}
+                              <span className="ltr-code" style={{ color: "var(--muted)", fontWeight: 500 }}>
+                                ({c.staff_id})
+                              </span>
+                            </span>
+                            <span className="zero-problems-badge">✓ {t.zeroNewProblems}</span>
+                          </div>
+                          <div className="fit-pills">
+                            <span className={`fit-pill ${c.samePosition ? "primary" : ""}`}>
+                              {c.samePosition ? t.samePositionFit : t.crossTrainedFit(posLabel(lang, c.position))}
+                            </span>
+                            <span className="fit-pill ok">✓ {t.qualifiedFit}</span>
+                            <span className="fit-pill">
+                              {t.restAvailable(c.restHours, REST_LOOKUP_HOURS)}
+                            </span>
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-primary" onClick={() => apply(c)}>
+                          {t.apply}
+                        </button>
+                      </div>
+                    ))}
+                  </>
                 )}
                 <div style={{ color: "var(--muted)", fontSize: 13, marginTop: 10 }}>{t.whatIfNote}</div>
               </>

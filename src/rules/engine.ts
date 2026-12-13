@@ -6,6 +6,24 @@ export type RulesConfig = typeof defaultConfig;
 /** A roster row. `line` (optional) = line number in the source file; used for ordering/tracing only. */
 export type RuleRow = RosterRow & { line?: number };
 
+export type FlagMath =
+  | { kind: "R01"; prevEnd: string; nextStart: string; restHours: number; minRestHours: number }
+  | { kind: "R02"; start: string; end: string; dutyHours: number; maxDutyHours: number }
+  | { kind: "R03"; position: string; qualifications: string[] }
+  | {
+      kind: "R04";
+      start: string;
+      end: string;
+      otherDate: string;
+      otherShift: string;
+      otherStart: string;
+      otherEnd: string;
+      otherPosition: string;
+    }
+  | { kind: "R05"; assignedCount: number; minRequired: number }
+  | { kind: "R06"; week: string; shiftCount: number; shiftHours: number[]; totalHours: number; maxWeeklyHours: number }
+  | { kind: "R07"; consecutiveNights: number; dates: string[]; maxConsecutiveNights: number };
+
 export interface Flag {
   ruleId: string;
   staff_id: string | null; // null = nobody assigned (R05)
@@ -14,6 +32,7 @@ export interface Flag {
   shift: string;
   position: string;
   reason: string;
+  math?: FlagMath;
 }
 
 export type RuleFn = (rows: RuleRow[], config?: RulesConfig) => Flag[];
@@ -48,8 +67,8 @@ const hoursOf = (r: RuleRow) => {
 };
 const num = (n: number) => String(Math.round(n * 100) / 100);
 
-function flag(ruleId: string, r: RuleRow, reason: string): Flag {
-  return { ruleId, staff_id: r.staff_id, name: r.name, date: r.date, shift: r.shift, position: r.position, reason };
+function flag(ruleId: string, r: RuleRow, reason: string, math?: FlagMath): Flag {
+  return { ruleId, staff_id: r.staff_id, name: r.name, date: r.date, shift: r.shift, position: r.position, reason, math };
 }
 
 function byStaff(rows: RuleRow[]): Map<string, RuleRow[]> {
@@ -76,11 +95,15 @@ export const R01: RuleFn = (rows, config = defaultConfig) => {
       if (next.start < prev.end) continue; // overlap: that is R04, not R01
       const rest = (next.start - prev.end) / HOUR;
       if (rest < min) {
+        const restRounded = Math.round(rest * 100) / 100;
+        const prevEnd = fmt(prev.end);
+        const nextStart = fmt(next.start);
         flags.push(
           flag(
             "R01",
             list[i],
-            `${list[i].staff_id}: previous shift ends ${fmt(prev.end)}, next starts ${fmt(next.start)}. Rest = ${num(rest)}h (${num(rest)}h < ${min}h minimum)`,
+            `${list[i].staff_id}: previous shift ends ${prevEnd}, next starts ${nextStart}. Rest = ${num(rest)}h (${num(rest)}h < ${min}h minimum)`,
+            { kind: "R01", prevEnd, nextStart, restHours: restRounded, minRestHours: min },
           ),
         );
       }
@@ -94,9 +117,15 @@ export const R02: RuleFn = (rows, config = defaultConfig) => {
   const max = config.rules.R02.settings.MAX_DUTY_HOURS;
   return rows
     .filter((r) => hoursOf(r) > max)
-    .map((r) =>
-      flag("R02", r, `${r.staff_id}: ${r.start}-${r.end} = ${num(hoursOf(r))}h duty (${num(hoursOf(r))}h > ${max}h maximum)`),
-    );
+    .map((r) => {
+      const duty = Math.round(hoursOf(r) * 100) / 100;
+      return flag(
+        "R02",
+        r,
+        `${r.staff_id}: ${r.start}-${r.end} = ${num(hoursOf(r))}h duty (${num(hoursOf(r))}h > ${max}h maximum)`,
+        { kind: "R02", start: r.start, end: r.end, dutyHours: duty, maxDutyHours: max },
+      );
+    });
 };
 
 /** R03 — qualified for restricted positions. */
@@ -109,6 +138,7 @@ export const R03: RuleFn = (rows, config = defaultConfig) => {
         "R03",
         r,
         `${r.staff_id} is at restricted position "${r.position}" but qualifications are [${r.qualifications.join(", ")}] (missing "${r.position}")`,
+        { kind: "R03", position: r.position, qualifications: [...r.qualifications] },
       ),
     );
 };
@@ -132,6 +162,16 @@ export const R04: RuleFn = (rows, config = defaultConfig) => {
               "R04",
               r,
               `${r.staff_id}: ${r.date} ${r.shift} ${r.start}-${r.end} at ${r.position} overlaps ${o.date} ${o.shift} ${o.start}-${o.end} at ${o.position} (2 overlapping shifts)`,
+              {
+                kind: "R04",
+                start: r.start,
+                end: r.end,
+                otherDate: o.date,
+                otherShift: o.shift,
+                otherStart: o.start,
+                otherEnd: o.end,
+                otherPosition: o.position,
+              },
             ),
           );
         }
@@ -164,6 +204,7 @@ export const R05: RuleFn = (rows, config = defaultConfig) => {
             shift,
             position,
             reason: `${date} shift ${shift}: "${position}" has ${n} staff assigned (${n} < ${min})`,
+            math: { kind: "R05", assignedCount: n, minRequired: min },
           });
         }
       }
@@ -201,6 +242,14 @@ export const R06: RuleFn = (rows, config = defaultConfig) => {
               "R06",
               r,
               `${r.staff_id}: week of ${week} has ${shifts.length} shifts = ${shifts.map((s) => num(hoursOf(s))).join(" + ")} = ${num(total)}h (${num(total)}h > ${max}h maximum); flagged at the shift that crosses the limit`,
+              {
+                kind: "R06",
+                week,
+                shiftCount: shifts.length,
+                shiftHours: shifts.map((s) => Math.round(hoursOf(s) * 100) / 100),
+                totalHours: Math.round(total * 100) / 100,
+                maxWeeklyHours: max,
+              },
             ),
           );
           break;
@@ -236,6 +285,12 @@ export const R07: RuleFn = (rows, config = defaultConfig) => {
             "R07",
             r,
             `${r.staff_id}: ${streak.length} consecutive nights (${streak.map((s) => s.date).join(", ")}) (${streak.length} > ${max} maximum); flagged at night #${streak.length}`,
+            {
+              kind: "R07",
+              consecutiveNights: streak.length,
+              dates: streak.map((s) => s.date),
+              maxConsecutiveNights: max,
+            },
           ),
         );
       }
